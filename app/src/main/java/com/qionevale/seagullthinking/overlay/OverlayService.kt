@@ -231,7 +231,11 @@ class OverlayService : Service() {
                 onSave = { saveFromPanel() }
                 onCollapse = { closePanel() }
                 onDrag = { dx, dy -> movePanel(dx, dy) }
-                onFirstTouch = { makePanelFocusable() }
+                onFirstTouch = {
+                    makePanelFocusable()
+                    // 点进输入框后补一次 showSoftInput，避免第一次点击键盘不出来
+                    postDelayed({ showKeyboardIfNeeded() }, 120)
+                }
             }
             view.applyTheme(settingsState.value.accent.argb.toInt(), isDark(settingsState.value))
             view.render(store.draft.value, savingState.value)

@@ -9,6 +9,7 @@ import android.graphics.drawable.RippleDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
+import android.view.inputmethod.InputMethodManager
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -386,6 +387,20 @@ internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
             }
         }
         return false
+    }
+
+    /** 窗口刚从不可聚焦切成可聚焦时，输入法不一定自己弹，这里补一脚 */
+    fun showKeyboardIfNeeded() {
+        val target = findFocusedInput(this) ?: return
+        val ime = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        ime?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun findFocusedInput(v: View): EditText? = when {
+        v is EditText && v.hasFocus() -> v
+        v is android.view.ViewGroup ->
+            (0 until v.childCount).firstNotNullOfOrNull { findFocusedInput(v.getChildAt(it)) }
+        else -> null
     }
 
     // ================= 触摸 =================

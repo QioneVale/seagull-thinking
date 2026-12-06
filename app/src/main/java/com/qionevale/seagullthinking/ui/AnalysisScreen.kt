@@ -290,7 +290,7 @@ fun AnalysisScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "广告要自己找：切到有广告的 App，屏幕上会自动浮出海鸥按钮，点它随时回来接着填。",
+                        "广告要自己找：切到有广告的 App，屏幕上会自动浮出海鸥按钮。点它会在当前屏幕上展开一块小面板，边看广告边填，不用切回来。",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)

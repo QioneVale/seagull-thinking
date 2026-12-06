@@ -299,7 +299,7 @@ fun PlanScreen(vm: AppViewModel, onBack: () -> Unit) {
             SeagullCard {
                 ToggleRow(
                     title = "切到别的 App 时自动弹出",
-                    desc = "分析没存之前，切到有广告的 App，屏幕上会浮出海鸥按钮，点它随时回来填。",
+                    desc = "分析没存之前，切到有广告的 App，屏幕上会浮出海鸥按钮。点它就地展开小面板，边看广告边填，不会切回 App。",
                     checked = settings.overlayEnabled,
                     onChange = { vm.setOverlayEnabled(it) }
                 )

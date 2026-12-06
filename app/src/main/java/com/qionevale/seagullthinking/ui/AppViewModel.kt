@@ -11,10 +11,9 @@ import com.qionevale.seagullthinking.data.AdRecord
 import com.qionevale.seagullthinking.data.AnalysisAnswer
 import com.qionevale.seagullthinking.data.AnalysisDraft
 import com.qionevale.seagullthinking.data.AnalysisItem
+import com.qionevale.seagullthinking.data.AnalysisSaver
 import com.qionevale.seagullthinking.data.AppSettings
-import com.qionevale.seagullthinking.data.Dimensions
 import com.qionevale.seagullthinking.data.Files
-import com.qionevale.seagullthinking.data.Fmt
 import com.qionevale.seagullthinking.data.MusicMode
 import com.qionevale.seagullthinking.data.Quote
 import com.qionevale.seagullthinking.data.Track
@@ -168,40 +167,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 把草稿存成一条记录：写进「记录」栏，然后清掉草稿。
      * 返回新记录的 id。
      */
-    suspend fun saveAnalysis(): Long = withContext(Dispatchers.IO) {
-        val d = draft.value
-        require(d.active) { "当前没有进行中的分析" }
-        val now = System.currentTimeMillis()
-        val watchedAt = d.startedAt
-        val id = db.adRecordDao().insert(
-            AdRecord(
-                title = d.deriveTitle(),
-                source = "MANUAL",
-                ref = "",
-                watchedAt = watchedAt,
-                analysisDoneAt = now,
-                dayKey = Fmt.dayKey(watchedAt)
-            )
-        )
-        val rows = mutableListOf<AnalysisAnswer>()
-        Dimensions.list.forEachIndexed { dimIndex, dim ->
-            dim.fields.forEachIndexed { fieldIndex, _ ->
-                val text = d.value(dimIndex, fieldIndex).trim()
-                if (text.isNotBlank()) {
-                    rows += AnalysisAnswer(
-                        recordId = id,
-                        dimIndex = dimIndex,
-                        fieldIndex = fieldIndex,
-                        content = text,
-                        updatedAt = now
-                    )
-                }
-            }
-        }
-        if (rows.isNotEmpty()) db.analysisAnswerDao().insertAll(rows)
+    suspend fun saveAnalysis(): Long {
+        val id = AnalysisSaver.save(db, draft.value)
         draftStore.clear()
         OverlayController.stop(ctx)
-        id
+        return id
     }
 
     suspend fun answersOf(recordId: Long): List<AnalysisAnswer> =

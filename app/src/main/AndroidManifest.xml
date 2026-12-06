@@ -30,15 +30,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 从悬浮窗点进来的分析页，单独一个任务栈 -->
-        <activity
-            android:name=".ui.OverlayAnalysisActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:taskAffinity=".overlay"
-            android:windowSoftInputMode="adjustResize" />
-
         <service
             android:name=".overlay.OverlayService"
             android:exported="false"

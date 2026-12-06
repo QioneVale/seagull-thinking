@@ -2,10 +2,8 @@
 
 package com.qionevale.seagullthinking.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,238 +17,163 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.qionevale.seagullthinking.data.AdRecord
-import com.qionevale.seagullthinking.data.AnalysisItem
+import com.qionevale.seagullthinking.data.AnalysisAnswer
+import com.qionevale.seagullthinking.data.Dimensions
 import com.qionevale.seagullthinking.data.Fmt
-import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.launch
-import java.time.ZoneOffset
 
+/**
+ * 记录：按天归档的广告分析。点一条进详情，详情里可以导出到手机本地文件。
+ */
 @Composable
-fun RecordsScreen(vm: AppViewModel) {
+fun RecordsScreen(vm: AppViewModel, onOpen: (Long) -> Unit) {
     val records by vm.records.collectAsState()
-    val analyses by vm.analyses.collectAsState()
+    val answers by vm.answers.collectAsState()
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var showPicker by remember { mutableStateOf(false) }
-    var expandedId by remember { mutableStateOf<Long?>(null) }
-    var noteEditing by remember { mutableStateOf<AdRecord?>(null) }
+    val byRecord = remember(answers) { answers.groupBy { it.recordId } }
+    val days = remember(records) {
+        records.groupBy { it.dayKey }.toSortedMap(compareByDescending { it })
+    }
+    val dayKeys = remember(days) { days.keys.toList() }
 
-    val dayRecords = records.filter { it.dayKey == date.toString() }
-    val byRecord = remember(analyses) { analyses.groupBy { it.recordId } }
+    // 每天第一条在列表里的下标，用来跳转
+    val indexOfDay = remember(dayKeys) {
+        var acc = 0
+        dayKeys.associateWith { key ->
+            val at = acc
+            acc += 1 + (days[key]?.size ?: 0)
+            at
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader(
             title = "记录",
-            subtitle = "一共 ${records.size} 条广告复盘"
+            subtitle = "一共 ${records.size} 条广告分析"
         )
 
-        // 日期切换
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CircleIcon(Icons.Rounded.ChevronLeft, "前一天") {
-                date = date.minusDays(1)
-                expandedId = null
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                    .clickable { showPicker = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.CalendarMonth,
-                        null,
-                        Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val dayLabel = Fmt.dayLabel(date)
-                        val dayFull = "${date.monthValue}月${date.dayOfMonth}日"
-                        Text(
-                            if (dayLabel == dayFull) dayFull else "$dayLabel · $dayFull",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "${dayRecords.size} 条记录",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            CircleIcon(Icons.Rounded.ChevronRight, "后一天") {
-                if (date.isBefore(LocalDate.now())) {
-                    date = date.plusDays(1)
-                    expandedId = null
-                }
-            }
-        }
-
-        if (dayRecords.isEmpty()) {
+        if (records.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "这一天没有记录",
+                        "还没有记录",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "去「搞薯条」看一条，回来就有",
+                        "回「搞薯条」点一下海鸥，拆完一条就有了",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 }
             }
-        } else {
-            // 内容从中线向上下两端展开，约占剩余空间的三分之二
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 18.dp),
-                contentPadding = PaddingValues(vertical = 20.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                items(dayRecords, key = { it.id }) { record ->
-                    RecordCard(
+            return@Column
+        }
+
+        // 日期跳转
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            dayKeys.take(30).forEach { key ->
+                val count = days[key]?.size ?: 0
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = {
+                        indexOfDay[key]?.let { at ->
+                            scope.launch { listState.animateScrollToItem(at) }
+                        }
+                    }
+                ) {
+                    Text(
+                        "${shortDay(key)} · $count",
+                        Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 18.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
+        ) {
+            dayKeys.forEach { key ->
+                item(key = "day-$key") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            dayTitle(key),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${days[key]?.size ?: 0} 条",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(
+                    count = days[key]?.size ?: 0,
+                    key = { i -> days[key]!![i].id }
+                ) { i ->
+                    val record = days[key]!![i]
+                    RecordRow(
                         record = record,
-                        items = byRecord[record.id].orEmpty(),
-                        expanded = expandedId == record.id,
-                        onToggle = {
-                            expandedId = if (expandedId == record.id) null else record.id
-                        },
-                        onEditNote = { noteEditing = record },
-                        onDelete = { scope.launch { vm.deleteRecord(record) } }
+                        filled = byRecord[record.id]?.size ?: 0,
+                        onClick = { onOpen(record.id) }
                     )
                     Spacer(Modifier.height(10.dp))
                 }
             }
-            Text(
-                "点开一条可看：广告内容 · 分析 · 随笔",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(bottom = 92.dp)
-            )
         }
-    }
-
-    if (showPicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                        expandedId = null
-                    }
-                    showPicker = false
-                }) { Text("看这天") }
-            },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("取消") } }
-        ) {
-            DatePicker(state = state)
-        }
-    }
-
-    noteEditing?.let { record ->
-        InputDialog(
-            title = "写这条随笔",
-            initial = record.note,
-            placeholder = "看完这条广告，你联想到什么？",
-            onDismiss = { noteEditing = null },
-            onConfirm = { text ->
-                scope.launch { vm.saveNote(record, text) }
-                noteEditing = null
-            }
-        )
     }
 }
 
 @Composable
-private fun CircleIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .background(MaterialTheme.colorScheme.surface, CircleShape)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun RecordCard(
-    record: AdRecord,
-    items: List<AnalysisItem>,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onEditNote: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var section by remember(record.id) { mutableStateOf("ad") }
-    var confirmDelete by remember { mutableStateOf(false) }
-
-    SeagullCard(
-        modifier = Modifier.pointerInput(record.id) {
-            detectTapGestures(
-                onTap = { onToggle() },
-                onLongPress = { confirmDelete = true }
-            )
-        }
-    ) {
+private fun RecordRow(record: AdRecord, filled: Int, onClick: () -> Unit) {
+    SeagullCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -259,8 +182,8 @@ private fun RecordCard(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "${Fmt.toLocal(record.watchedAt).hour}",
-                    style = MaterialTheme.typography.labelMedium,
+                    "${Fmt.toLocal(record.watchedAt).hour}时",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
@@ -275,164 +198,61 @@ private fun RecordCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${Fmt.clock(record.watchedAt)} · ${sourceLabel(record.source)} · ${items.size} 个分析点",
+                    "${Fmt.clock(record.watchedAt)} · 已填 $filled / ${Dimensions.fieldCount} 项",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Icon(
-                if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                if (expanded) "收起" else "展开",
+                Icons.Rounded.ChevronRight,
+                "打开",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        AnimatedVisibility(visible = expanded) {
-            Column {
-                Spacer(Modifier.height(14.dp))
-                // 广告内容
-                SectionRow(
-                    title = "广告内容",
-                    active = section == "ad",
-                    onClick = { section = if (section == "ad") "" else "ad" }
-                )
-                if (section == "ad") {
-                    Column(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 4.dp)) {
-                        Text(record.title, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "来源：${sourceLabel(record.source)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            "看完时间：${Fmt.full(record.watchedAt)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // 分析
-                SectionRow(
-                    title = "分析（${items.size}）",
-                    active = section == "analysis",
-                    onClick = { section = if (section == "analysis") "" else "analysis" }
-                )
-                if (section == "analysis") {
-                    Column(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 4.dp)) {
-                        if (items.isEmpty()) {
-                            Text(
-                                "这条没有填分析",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        items.forEach { a ->
-                            Text(
-                                a.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                a.content,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                        }
-                        if (items.isNotEmpty()) {
-                            Text(
-                                "写完分析：${Fmt.full(record.analysisDoneAt)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                // 随笔
-                SectionRow(
-                    title = if (record.note.isBlank()) "随笔（空）" else "随笔",
-                    active = section == "note",
-                    onClick = { section = if (section == "note") "" else "note" }
-                )
-                if (section == "note") {
-                    Column(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 4.dp)) {
-                        if (record.note.isBlank()) {
-                            Text(
-                                "还没写",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Text(record.note, style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "写完随笔：${Fmt.full(record.noteAt)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        GhostPill(
-                            text = if (record.note.isBlank()) "写随笔" else "修改随笔",
-                            onClick = onEditNote
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (confirmDelete) {
-        ConfirmDialog(
-            title = "删除这条记录？",
-            text = "${record.title}\n分析内容和随笔会一起删掉。",
-            confirmText = "删除",
-            onDismiss = { confirmDelete = false },
-            onConfirm = { confirmDelete = false; onDelete() }
-        )
     }
 }
 
+private fun shortDay(key: String): String {
+    val date = runCatching { java.time.LocalDate.parse(key) }.getOrNull() ?: return key
+    val today = java.time.LocalDate.now()
+    return when (date) {
+        today -> "今天"
+        today.minusDays(1) -> "昨天"
+        else -> "${date.monthValue}/${date.dayOfMonth}"
+    }
+}
+
+private fun dayTitle(key: String): String {
+    val date = runCatching { java.time.LocalDate.parse(key) }.getOrNull() ?: return key
+    val today = java.time.LocalDate.now()
+    val week = "日一二三四五六"[date.dayOfWeek.value % 7]
+    val base = "${date.monthValue}月${date.dayOfMonth}日 · 星期$week"
+    return when (date) {
+        today -> "今天 · $base"
+        today.minusDays(1) -> "昨天 · $base"
+        else -> base
+    }
+}
+
+/** 记录详情里的一个字段：名称 + 内容 */
 @Composable
-private fun SectionRow(title: String, active: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 11.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .background(
-                    if (active) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outline,
-                    CircleShape
-                )
-        )
-        Spacer(Modifier.width(10.dp))
+fun AnswerBlock(name: String, content: String) {
+    Column(Modifier.padding(bottom = 12.dp)) {
         Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurface
+            name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(Modifier.weight(1f))
-        Icon(
-            if (active) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-            null,
-            Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        Spacer(Modifier.height(3.dp))
+        Text(
+            content,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
 
-private fun sourceLabel(source: String): String = when (source) {
-    "VIDEO", "LOCAL" -> "视频素材"
-    "WEB" -> "网页链接"
-    else -> source
-}
+/** 把一条记录的所有答案按维度归好 */
+fun groupAnswers(answers: List<AnalysisAnswer>): Map<Int, List<AnalysisAnswer>> =
+    answers.groupBy { it.dimIndex }

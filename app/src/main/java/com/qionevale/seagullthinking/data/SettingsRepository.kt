@@ -7,10 +7,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -53,17 +53,14 @@ data class AppSettings(
     val backgroundPath: String? = null,
     val cardRound: Boolean = true,
     val dailyTarget: Int = 3,
-    val labels: List<String> = DEFAULT_LABELS,
     val biliCookie: String = "",
     val exportTreeUri: String? = null,
-    val autoNext: Boolean = true
-) {
-    companion object {
-        val DEFAULT_LABELS = listOf(
-            "人群", "场景", "需求", "卖点", "产品痛点", "商业模式", "个人心得"
-        )
-    }
-}
+    val autoNext: Boolean = true,
+    /** 离开 App 后是否自动弹出广告分析悬浮窗 */
+    val overlayEnabled: Boolean = true,
+    /** 已经"叼回窝里"过的最后一条记录 id；比它新的记录还没在首页表演过 */
+    val celebratedRecord: Long = 0L
+)
 
 class SettingsRepository(private val context: Context) {
     private val gson = Gson()
@@ -76,10 +73,11 @@ class SettingsRepository(private val context: Context) {
         val BACKGROUND = stringPreferencesKey("background")
         val CARD_ROUND = booleanPreferencesKey("card_round")
         val DAILY_TARGET = intPreferencesKey("daily_target")
-        val LABELS = stringPreferencesKey("labels")
         val BILI_COOKIE = stringPreferencesKey("bili_cookie")
         val EXPORT_TREE = stringPreferencesKey("export_tree")
         val AUTO_NEXT = booleanPreferencesKey("auto_next")
+        val OVERLAY = booleanPreferencesKey("overlay_enabled")
+        val CELEBRATED = longPreferencesKey("celebrated_record")
     }
 
     val flow: Flow<AppSettings> = context.settingsStore.data.map { p ->
@@ -91,20 +89,12 @@ class SettingsRepository(private val context: Context) {
             backgroundPath = p[Keys.BACKGROUND]?.takeIf { it.isNotBlank() },
             cardRound = p[Keys.CARD_ROUND] ?: true,
             dailyTarget = (p[Keys.DAILY_TARGET] ?: 3).coerceIn(1, 50),
-            labels = decodeLabels(p[Keys.LABELS]),
             biliCookie = p[Keys.BILI_COOKIE] ?: "",
             exportTreeUri = p[Keys.EXPORT_TREE]?.takeIf { it.isNotBlank() },
-            autoNext = p[Keys.AUTO_NEXT] ?: true
+            autoNext = p[Keys.AUTO_NEXT] ?: true,
+            overlayEnabled = p[Keys.OVERLAY] ?: true,
+            celebratedRecord = p[Keys.CELEBRATED] ?: 0L
         )
-    }
-
-    private fun decodeLabels(raw: String?): List<String> {
-        if (raw.isNullOrBlank()) return AppSettings.DEFAULT_LABELS
-        return runCatching {
-            val type = object : TypeToken<List<String>>() {}.type
-            val list: List<String> = gson.fromJson(raw, type)
-            list.filter { it.isNotBlank() }.ifEmpty { AppSettings.DEFAULT_LABELS }
-        }.getOrDefault(AppSettings.DEFAULT_LABELS)
     }
 
     suspend fun setAccent(a: Accent) = edit { it[Keys.ACCENT] = a.id }
@@ -116,14 +106,13 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setCardRound(v: Boolean) = edit { it[Keys.CARD_ROUND] = v }
     suspend fun setDailyTarget(v: Int) = edit { it[Keys.DAILY_TARGET] = v.coerceIn(1, 50) }
-    suspend fun setLabels(list: List<String>) = edit {
-        it[Keys.LABELS] = gson.toJson(list.ifEmpty { AppSettings.DEFAULT_LABELS })
-    }
     suspend fun setBiliCookie(v: String) = edit { it[Keys.BILI_COOKIE] = v }
     suspend fun setExportTree(uri: String?) = edit {
         if (uri == null) it.remove(Keys.EXPORT_TREE) else it[Keys.EXPORT_TREE] = uri
     }
     suspend fun setAutoNext(v: Boolean) = edit { it[Keys.AUTO_NEXT] = v }
+    suspend fun setOverlayEnabled(v: Boolean) = edit { it[Keys.OVERLAY] = v }
+    suspend fun setCelebratedRecord(id: Long) = edit { it[Keys.CELEBRATED] = id }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.settingsStore.edit { block(it) }

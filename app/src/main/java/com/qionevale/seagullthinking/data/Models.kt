@@ -9,11 +9,11 @@ import androidx.room.PrimaryKey
 data class AdRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
-    /** VIDEO=本地视频素材, WEB=网页链接 */
+    /** MANUAL=自己在别的 App 里看到广告后回来分析 */
     val source: String,
-    /** assets 名 / content uri / url */
+    /** 旧版本留下的素材引用，新流程里为空 */
     val ref: String,
-    /** 看完广告的时刻 */
+    /** 看到广告、开始分析的时刻 */
     val watchedAt: Long,
     /** 分析写完的时刻 */
     val analysisDoneAt: Long? = null,
@@ -23,7 +23,23 @@ data class AdRecord(
     val dayKey: String
 )
 
-/** 广告分析里的一个分析点（人群/场景/...） */
+/**
+ * 十二维度分析里的一个字段答案。
+ * dimIndex / fieldIndex 对应 [Dimensions] 里的位置，label 只留作旧数据兼容。
+ */
+@Entity(tableName = "analysis_answers", indices = [Index("recordId")])
+data class AnalysisAnswer(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val recordId: Long,
+    /** 第几维，0 起 */
+    val dimIndex: Int,
+    /** 该维第几个字段，0 起 */
+    val fieldIndex: Int,
+    val content: String,
+    val updatedAt: Long
+)
+
+/** 旧版本的自由分析点（人群/场景/…），保留只为不丢老记录 */
 @Entity(tableName = "analysis_items", indices = [Index("recordId")])
 data class AnalysisItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -59,21 +75,6 @@ data class Quote(
     val isItalic: Boolean get() = italic == true
     val fontSizeSp: Float get() = 18f * scale
 }
-
-/**
- * 广告素材库：点海鸥就直接从这里取一条来播。
- * kind=VIDEO 时 ref 是 App 内部的文件路径；kind=WEB 时是网址。
- */
-@Entity(tableName = "ad_assets")
-data class AdAsset(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val title: String,
-    val kind: String,
-    val ref: String,
-    val addedAt: Long,
-    val lastPlayedAt: Long = 0,
-    val playCount: Int = 0
-)
 
 @Entity(tableName = "music_modes")
 data class MusicMode(

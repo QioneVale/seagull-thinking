@@ -2,13 +2,10 @@
 
 package com.qionevale.seagullthinking.ui
 
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,12 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Fastfood
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -46,17 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,10 +61,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import coil.compose.AsyncImage
 import com.qionevale.seagullthinking.data.Fmt
-import com.qionevale.seagullthinking.data.PlayerController
-import kotlinx.coroutines.launch
+import com.qionevale.seagullthinking.overlay.OverlayController
 import java.io.File
-import java.net.URLDecoder
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,47 +95,10 @@ fun AppRoot(vm: AppViewModel) {
     val playing by vm.player.playing.collectAsState()
     val message by vm.message.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
-
-    var pendingAd by remember { mutableStateOf<AdPlayRequest?>(null) }
 
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route ?: "home"
     val topLevel = route in setOf("home", "mingzhi", "records", "settings")
-
-    // 点海鸥 → 直接从素材库取一条开播，不再问"用哪个来源"
-    fun playAsset(asset: com.qionevale.seagullthinking.data.AdAsset) {
-        pendingAd = AdPlayRequest(asset.title, asset.kind, asset.ref, asset.id)
-        nav.navigate("ad") { launchSingleTop = true }
-    }
-
-    val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            vm.addAdVideos(listOf(uri)) { added ->
-                if (added > 0) {
-                    scope.launch { playAsset(vm.takeNextAd() ?: return@launch) }
-                }
-            }
-        }
-    }
-
-    var adBusy by remember { mutableStateOf(false) }
-
-    fun playNextAd() {
-        if (adBusy) return
-        adBusy = true
-        scope.launch {
-            val asset = vm.takeNextAd()
-            adBusy = false
-            if (asset == null) {
-                vm.say("广告库还空着，先挑一段真实广告")
-                localPicker.launch(arrayOf("video/*"))
-            } else {
-                playAsset(asset)
-            }
-        }
-    }
 
     LaunchedEffect(message) {
         message?.let {
@@ -189,7 +141,7 @@ fun AppRoot(vm: AppViewModel) {
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column {
-                    if (current != null && route != "player" && route != "ad") {
+                    if (current != null && route != "player" && route != "analysis") {
                         MiniPlayer(
                             vm = vm,
                             playing = playing,
@@ -223,7 +175,10 @@ fun AppRoot(vm: AppViewModel) {
                 composable("home") {
                     HomeScreen(
                         vm = vm,
-                        onStartAd = { playNextAd() },
+                        onStartAnalysis = {
+                            vm.startAnalysis()
+                            nav.navigate("analysis") { launchSingleTop = true }
+                        },
                         onOpenSettings = {
                             nav.navigate("settings") {
                                 popUpTo("home") { saveState = true }
@@ -232,18 +187,14 @@ fun AppRoot(vm: AppViewModel) {
                         }
                     )
                 }
-                composable("ad") {
-                    AdSessionScreen(
+                composable("analysis") {
+                    AnalysisScreen(
                         vm = vm,
-                        request = pendingAd,
-                        onExit = {
-                            pendingAd = null
+                        overlayReady = settings.overlayEnabled && OverlayController.canDraw(androidx.compose.ui.platform.LocalContext.current),
+                        onClose = { nav.popBackStack() },
+                        onSaved = {
+                            vm.say("已存入「记录」")
                             nav.popBackStack("home", false)
-                        },
-                        onNextAd = {
-                            pendingAd = null
-                            nav.popBackStack("home", false)
-                            playNextAd()
                         }
                     )
                 }
@@ -270,7 +221,17 @@ fun AppRoot(vm: AppViewModel) {
                     PlayerScreen(vm = vm, onBack = { nav.popBackStack() })
                 }
                 composable("records") {
-                    RecordsScreen(vm = vm)
+                    RecordsScreen(
+                        vm = vm,
+                        onOpen = { id -> nav.navigate("record/$id") }
+                    )
+                }
+                composable(
+                    route = "record/{recordId}",
+                    arguments = listOf(navArgument("recordId") { type = NavType.LongType })
+                ) { entry ->
+                    val id = entry.arguments?.getLong("recordId") ?: 0L
+                    RecordDetailScreen(vm = vm, recordId = id, onBack = { nav.popBackStack() })
                 }
                 composable("settings") {
                     SettingsScreen(

@@ -66,7 +66,7 @@ fun SettingsScreen(
             SettingsEntry(
                 icon = Icons.Rounded.Restaurant,
                 title = "薯条计划设置",
-                desc = "每天 ${settings.dailyTarget} 条 · ${settings.labels.size} 个分析点"
+                desc = "每天 ${settings.dailyTarget} 条 · 悬浮窗${if (settings.overlayEnabled) "开" else "关"}"
             ) { onPlan() }
             Spacer(Modifier.height(10.dp))
             SettingsEntry(
@@ -112,9 +112,9 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("海鸥思维 1.0.0", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("海鸥思维 1.1.0", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "看广告，拆商业模式；听音乐，把日子过成节奏。",
+                            "自己找广告，拆成十二个维度；听音乐，把日子过成节奏。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

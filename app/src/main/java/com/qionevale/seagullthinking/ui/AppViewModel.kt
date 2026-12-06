@@ -7,15 +7,18 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qionevale.seagullthinking.SeagullApp
-import com.qionevale.seagullthinking.data.AdAsset
 import com.qionevale.seagullthinking.data.AdRecord
+import com.qionevale.seagullthinking.data.AnalysisAnswer
+import com.qionevale.seagullthinking.data.AnalysisDraft
 import com.qionevale.seagullthinking.data.AnalysisItem
 import com.qionevale.seagullthinking.data.AppSettings
+import com.qionevale.seagullthinking.data.Dimensions
 import com.qionevale.seagullthinking.data.Files
 import com.qionevale.seagullthinking.data.Fmt
 import com.qionevale.seagullthinking.data.MusicMode
 import com.qionevale.seagullthinking.data.Quote
 import com.qionevale.seagullthinking.data.Track
+import com.qionevale.seagullthinking.overlay.OverlayController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,6 +47,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val exporter = container.exporter
     private val biliImporter = container.bili
 
+    /** 广告分析草稿，App 内分析页与悬浮窗分析页共用 */
+    val draftStore = container.draft
+    val draft: StateFlow<AnalysisDraft> = container.draft.draft
+
     val settings: StateFlow<AppSettings> =
         settingsRepo.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
@@ -59,10 +66,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         db.musicModeDao().observeAll()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val adAssets: StateFlow<List<AdAsset>> =
-        db.adAssetDao().observeAll()
+    val answers: StateFlow<List<AnalysisAnswer>> =
+        db.analysisAnswerDao().observeAll()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** 旧版本的自由分析点，只在记录详情里附带展示 */
     val analyses: StateFlow<List<AnalysisItem>> =
         db.analysisItemDao().observeAll()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -79,6 +87,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
+            draftStore.ensureLoaded()
             if (db.quoteDao().count() == 0) seedQuotes() else dressLegacyQuotes()
         }
     }
@@ -122,41 +131,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = null
     }
 
-    // ---------------- 广告记录 ----------------
+    // ---------------- 广告分析 ----------------
 
-    suspend fun saveAdSession(
-        title: String,
-        source: String,
-        ref: String,
-        watchedAt: Long,
-        answers: List<Pair<String, String>>
-    ): Long {
+    /** 点海鸥 / 点悬浮窗：开一次分析（有没写完的草稿就接着写） */
+    fun startAnalysis() {
+        draftStore.start()
+        OverlayController.sync(ctx, sessionActive = true, enabled = settings.value.overlayEnabled)
+    }
+
+    /** 悬浮窗开关：打开时如果没权限，会在设置页里引导去授权 */
+    fun setOverlayEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setOverlayEnabled(enabled)
+            OverlayController.sync(
+                ctx,
+                sessionActive = draft.value.active,
+                enabled = enabled
+            )
+        }
+    }
+
+    fun setDraftValue(dimIndex: Int, fieldIndex: Int, text: String) {
+        draftStore.setValue(dimIndex, fieldIndex, text)
+    }
+
+    fun setDraftPage(page: Int) {
+        draftStore.setPage(page)
+    }
+
+    fun abandonAnalysis() {
+        draftStore.clear()
+        OverlayController.stop(ctx)
+    }
+
+    /**
+     * 把草稿存成一条记录：写进「记录」栏，然后清掉草稿。
+     * 返回新记录的 id。
+     */
+    suspend fun saveAnalysis(): Long = withContext(Dispatchers.IO) {
+        val d = draft.value
+        require(d.active) { "当前没有进行中的分析" }
         val now = System.currentTimeMillis()
+        val watchedAt = d.startedAt
         val id = db.adRecordDao().insert(
             AdRecord(
-                title = title,
-                source = source,
-                ref = ref,
+                title = d.deriveTitle(),
+                source = "MANUAL",
+                ref = "",
                 watchedAt = watchedAt,
                 analysisDoneAt = now,
                 dayKey = Fmt.dayKey(watchedAt)
             )
         )
-        val items = answers.mapIndexedNotNull { index, pair ->
-            if (pair.second.isBlank()) null
-            else AnalysisItem(
-                recordId = id,
-                orderIndex = index,
-                label = pair.first,
-                content = pair.second.trim(),
-                updatedAt = now
-            )
+        val rows = mutableListOf<AnalysisAnswer>()
+        Dimensions.list.forEachIndexed { dimIndex, dim ->
+            dim.fields.forEachIndexed { fieldIndex, _ ->
+                val text = d.value(dimIndex, fieldIndex).trim()
+                if (text.isNotBlank()) {
+                    rows += AnalysisAnswer(
+                        recordId = id,
+                        dimIndex = dimIndex,
+                        fieldIndex = fieldIndex,
+                        content = text,
+                        updatedAt = now
+                    )
+                }
+            }
         }
-        if (items.isNotEmpty()) db.analysisItemDao().insertAll(items)
-        return id
+        if (rows.isNotEmpty()) db.analysisAnswerDao().insertAll(rows)
+        draftStore.clear()
+        OverlayController.stop(ctx)
+        id
     }
 
-    suspend fun analysisOf(recordId: Long): List<AnalysisItem> =
+    suspend fun answersOf(recordId: Long): List<AnalysisAnswer> =
+        withContext(Dispatchers.IO) { db.analysisAnswerDao().forRecord(recordId) }
+
+    suspend fun legacyItemsOf(recordId: Long): List<AnalysisItem> =
         withContext(Dispatchers.IO) { db.analysisItemDao().forRecord(recordId) }
 
     suspend fun saveNote(record: AdRecord, note: String) {
@@ -165,9 +216,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    suspend fun renameRecord(record: AdRecord, title: String) {
+        if (title.isBlank()) return
+        db.adRecordDao().update(record.copy(title = title.trim().take(60)))
+    }
+
     suspend fun deleteRecord(record: AdRecord) {
+        db.analysisAnswerDao().deleteFor(record.id)
         db.analysisItemDao().deleteFor(record.id)
         db.adRecordDao().delete(record)
+    }
+
+    /** 首页海鸥把薯条叼回窝之后调用，避免下次进首页重复表演 */
+    fun markCelebrated(recordId: Long) {
+        viewModelScope.launch { settingsRepo.setCelebratedRecord(recordId) }
     }
 
     // ---------------- 语录 ----------------
@@ -201,79 +263,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteQuote(quote: Quote) {
         viewModelScope.launch { db.quoteDao().delete(quote) }
-    }
-
-    // ---------------- 广告素材库 ----------------
-
-    /**
-     * 取下一条要看的广告：优先挑最久没看过的，全都看过就从头轮。
-     * 返回 null 表示库里还没有素材。
-     */
-    suspend fun takeNextAd(): AdAsset? = withContext(Dispatchers.IO) {
-        val all = db.adAssetDao().allOnce()
-        val next = all.firstOrNull() ?: return@withContext null
-        db.adAssetDao().update(
-            next.copy(lastPlayedAt = System.currentTimeMillis(), playCount = next.playCount + 1)
-        )
-        next
-    }
-
-    /** 把选中的视频复制进 App 内部，之后永远能播，不依赖相册权限 */
-    fun addAdVideos(uris: List<Uri>, onDone: (Int) -> Unit = {}) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            var added = 0
-            withContext(Dispatchers.IO) {
-                uris.forEachIndexed { i, uri ->
-                    runCatching {
-                        val name = queryName(uri) ?: "广告 ${System.currentTimeMillis()}"
-                        val target = File(
-                            Files.adDir(ctx),
-                            "ad_${System.currentTimeMillis()}_${i}." + name.substringAfterLast('.', "mp4")
-                        )
-                        Files.copyTo(ctx, uri, target)
-                        db.adAssetDao().insert(
-                            AdAsset(
-                                title = name.substringBeforeLast(".").take(60).ifBlank { "未命名广告" },
-                                kind = "VIDEO",
-                                ref = Uri.fromFile(target).toString(),
-                                addedAt = System.currentTimeMillis()
-                            )
-                        )
-                        added++
-                    }
-                }
-            }
-            onDone(added)
-        }
-    }
-
-    fun addAdLink(title: String, url: String) {
-        if (!url.startsWith("http", ignoreCase = true)) {
-            say("链接要以 http:// 或 https:// 开头")
-            return
-        }
-        viewModelScope.launch {
-            db.adAssetDao().insert(
-                AdAsset(
-                    title = title.ifBlank { "网页广告" }.take(60),
-                    kind = "WEB",
-                    ref = url.trim(),
-                    addedAt = System.currentTimeMillis()
-                )
-            )
-        }
-    }
-
-    fun deleteAdAsset(asset: AdAsset) {
-        viewModelScope.launch {
-            db.adAssetDao().delete(asset)
-            if (asset.kind == "VIDEO") {
-                withContext(Dispatchers.IO) {
-                    runCatching { File(Uri.parse(asset.ref).path ?: "").delete() }
-                }
-            }
-        }
     }
 
     // ---------------- 音乐 ----------------
@@ -417,16 +406,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun exportJson(uri: Uri): Int = exporter.exportJson(uri)
     suspend fun exportCsv(uri: Uri): Int = exporter.exportCsv(uri)
+    suspend fun exportRecordMarkdown(recordId: Long, uri: Uri): Int =
+        exporter.exportRecordMarkdown(recordId, uri)
 
     fun clearAll(onDone: () -> Unit = {}) {
         viewModelScope.launch {
+            db.analysisAnswerDao().clear()
             db.analysisItemDao().clear()
             db.adRecordDao().clear()
             db.trackDao().clear()
             db.musicModeDao().clear()
             db.quoteDao().clear()
-            db.adAssetDao().clear()
+            draftStore.clear()
             player.player.clearMediaItems()
+            settingsRepo.setCelebratedRecord(0L)
             seedQuotes()
             onDone()
         }

@@ -10,22 +10,22 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         AdRecord::class,
+        AnalysisAnswer::class,
         AnalysisItem::class,
         Quote::class,
         MusicMode::class,
-        Track::class,
-        AdAsset::class
+        Track::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun adRecordDao(): AdRecordDao
+    abstract fun analysisAnswerDao(): AnalysisAnswerDao
     abstract fun analysisItemDao(): AnalysisItemDao
     abstract fun quoteDao(): QuoteDao
     abstract fun musicModeDao(): MusicModeDao
     abstract fun trackDao(): TrackDao
-    abstract fun adAssetDao(): AdAssetDao
 
     companion object {
         @Volatile
@@ -53,13 +53,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 2 → 3：广告不再在 App 里播，改成十二维度分析。
+         * 新增 analysis_answers；ad_assets（广告素材库）整套下线；analysis_items 留着放老记录。
+         */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `analysis_answers` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`recordId` INTEGER NOT NULL, " +
+                        "`dimIndex` INTEGER NOT NULL, " +
+                        "`fieldIndex` INTEGER NOT NULL, " +
+                        "`content` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_analysis_answers_recordId` " +
+                        "ON `analysis_answers` (`recordId`)"
+                )
+                db.execSQL("DROP TABLE IF EXISTS `ad_assets`")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "seagull.db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

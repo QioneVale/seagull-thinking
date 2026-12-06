@@ -38,6 +38,30 @@ interface AdRecordDao {
 }
 
 @Dao
+interface AnalysisAnswerDao {
+    @Query("SELECT * FROM analysis_answers WHERE recordId = :recordId ORDER BY dimIndex ASC, fieldIndex ASC")
+    fun observeFor(recordId: Long): Flow<List<AnalysisAnswer>>
+
+    @Query("SELECT * FROM analysis_answers WHERE recordId = :recordId ORDER BY dimIndex ASC, fieldIndex ASC")
+    suspend fun forRecord(recordId: Long): List<AnalysisAnswer>
+
+    @Query("SELECT * FROM analysis_answers ORDER BY recordId ASC, dimIndex ASC, fieldIndex ASC")
+    suspend fun allOnce(): List<AnalysisAnswer>
+
+    @Query("SELECT * FROM analysis_answers ORDER BY recordId ASC, dimIndex ASC, fieldIndex ASC")
+    fun observeAll(): Flow<List<AnalysisAnswer>>
+
+    @Insert
+    suspend fun insertAll(items: List<AnalysisAnswer>)
+
+    @Query("DELETE FROM analysis_answers WHERE recordId = :recordId")
+    suspend fun deleteFor(recordId: Long)
+
+    @Query("DELETE FROM analysis_answers")
+    suspend fun clear()
+}
+
+@Dao
 interface AnalysisItemDao {
     @Query("SELECT * FROM analysis_items WHERE recordId = :recordId ORDER BY orderIndex ASC")
     fun observeFor(recordId: Long): Flow<List<AnalysisItem>>
@@ -85,30 +109,6 @@ interface QuoteDao {
     suspend fun clear()
 
     @Query("SELECT COUNT(*) FROM quotes")
-    suspend fun count(): Int
-}
-
-@Dao
-interface AdAssetDao {
-    @Query("SELECT * FROM ad_assets ORDER BY lastPlayedAt ASC, addedAt ASC")
-    fun observeAll(): Flow<List<AdAsset>>
-
-    @Query("SELECT * FROM ad_assets ORDER BY lastPlayedAt ASC, addedAt ASC")
-    suspend fun allOnce(): List<AdAsset>
-
-    @Insert
-    suspend fun insert(asset: AdAsset): Long
-
-    @Update
-    suspend fun update(asset: AdAsset)
-
-    @Delete
-    suspend fun delete(asset: AdAsset)
-
-    @Query("DELETE FROM ad_assets")
-    suspend fun clear()
-
-    @Query("SELECT COUNT(*) FROM ad_assets")
     suspend fun count(): Int
 }
 

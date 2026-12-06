@@ -14,27 +14,18 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.qionevale.seagullthinking.R
 import com.qionevale.seagullthinking.SeagullApp
 import com.qionevale.seagullthinking.data.AnalysisDraft
 import com.qionevale.seagullthinking.data.AnalysisSaver
 import com.qionevale.seagullthinking.data.AppSettings
+import com.qionevale.seagullthinking.data.DarkPref
 import com.qionevale.seagullthinking.data.Dimensions
 import com.qionevale.seagullthinking.ui.MainActivity
-import com.qionevale.seagullthinking.ui.SeagullTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,9 +79,8 @@ class OverlayService : Service() {
     private var bubble: GullBubbleView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
 
-    private var panel: FrameLayout? = null
+    private var panel: AnalysisPanelView? = null
     private var panelParams: WindowManager.LayoutParams? = null
-    private var panelHost: OverlayHost? = null
 
     private val settingsState = MutableStateFlow(AppSettings())
     private val draftState = MutableStateFlow(AnalysisDraft())
@@ -158,12 +148,17 @@ class OverlayService : Service() {
                 }
                 // 在别处保存 / 放弃了这次分析，面板也跟着收
                 if (!draft.active && panelOpen) closePanel()
+                else panel?.render(draft, savingState.value)
             }
         }
         scope.launch {
             app.container.settings.flow.collect { s ->
                 settingsState.value = s
                 bubble?.accent = s.accent.argb.toInt()
+                panel?.let {
+                    it.applyTheme(s.accent.argb.toInt(), isDark(s))
+                    it.render(draftState.value, savingState.value)
+                }
             }
         }
     }
@@ -225,69 +220,56 @@ class OverlayService : Service() {
 
     private fun openPanel() {
         if (panelOpen) return
-        val store = app.container.draft
-        if (!store.draft.value.active) store.start()
+        // 面板出任何意外都不许把进程带崩——崩了海鸥按钮和通知会一起消失
+        try {
+            val store = app.container.draft
+            if (!store.draft.value.active) store.start()
 
-        val host = OverlayHost().also {
-            runCatching { it.create() }
-        }
-        val compose = ComposeView(this).apply {
-            isFocusable = true
-            isFocusableInTouchMode = true
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool
-            )
-            setViewTreeLifecycleOwner(host)
-            setViewTreeViewModelStoreOwner(host)
-            setViewTreeSavedStateRegistryOwner(host)
-            setContent {
-                val settings by settingsState.collectAsState()
-                val draft by draftState.collectAsState()
-                val saving by savingState.collectAsState()
-                SeagullTheme(settings) {
-                    AnalysisPanelContent(
-                        draft = draft,
-                        saving = saving,
-                        onValue = { d, f, t -> app.container.draft.setValue(d, f, t) },
-                        onPage = { p -> app.container.draft.setPage(p) },
-                        onSave = { saveFromPanel() },
-                        onCollapse = { closePanel() },
-                        onDrag = { dx, dy -> movePanel(dx, dy) }
-                    )
-                }
+            val view = AnalysisPanelView(this).apply {
+                onValue = { d, f, t -> store.setValue(d, f, t) }
+                onPage = { p -> store.setPage(p) }
+                onSave = { saveFromPanel() }
+                onCollapse = { closePanel() }
+                onDrag = { dx, dy -> movePanel(dx, dy) }
+                onFirstTouch = { makePanelFocusable() }
             }
-        }
+            view.applyTheme(settingsState.value.accent.argb.toInt(), isDark(settingsState.value))
+            view.render(store.draft.value, savingState.value)
 
-        val view = PanelContainer(this).apply {
-            isFocusable = true
-            isFocusableInTouchMode = true
-            onBack = { closePanel() }
-            addView(
-                compose,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
-        }
+            val lp = buildPanelParams()
+            panel = view
+            panelParams = lp
+            val added = runCatching { wm?.addView(view, lp) }.isSuccess
+            if (!added) {
+                panel = null
+                panelParams = null
+                toast("悬浮窗没能打开，检查一下「显示在其他应用上层」权限")
+                return
+            }
+            panelOpen = true
+            updateBubbleVisibility()
 
-        val lp = buildPanelParams()
-        panel = view
-        panelParams = lp
-        panelHost = host
-        val added = runCatching { wm?.addView(view, lp) }.isSuccess
-        if (!added) {
-            panel = null
-            panelParams = null
-            panelHost = null
-            runCatching { host.destroy() }
-            toast("悬浮窗没能打开，检查一下「显示在其他应用上层」权限")
-            return
+            // 自检：真挂上去了却量不出尺寸，别让海鸥白白消失
+            view.postDelayed({
+                if (panel === view && (!view.isAttachedToWindow || view.width <= 0)) {
+                    toast("面板没能显示，已恢复海鸥按钮")
+                    closePanel()
+                }
+            }, 700)
+        } catch (t: Throwable) {
+            runCatching { closePanel() }
+            toast("面板打开失败：${t.message ?: t.javaClass.simpleName}")
         }
-        panelOpen = true
-        updateBubbleVisibility()
-        // 不主动抢焦点：面板先「贴」在广告上面，视频该播还播；
-        // 等手指点进某个输入框，窗口才拿焦点弹键盘。
+    }
+
+    /** 手指按到面板上了：把窗口从「不抢焦点」切成「可输入」，后面才能弹键盘 */
+    private fun makePanelFocusable() {
+        val lp = panelParams ?: return
+        val view = panel ?: return
+        if (lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) return
+        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        runCatching { wm?.updateViewLayout(view, lp) }
+        runCatching { view.requestFocus() }
     }
 
     private fun closePanel() {
@@ -296,8 +278,6 @@ class OverlayService : Service() {
         panel?.let { v -> runCatching { wm?.removeView(v) } }
         panel = null
         panelParams = null
-        runCatching { panelHost?.destroy() }
-        panelHost = null
         updateBubbleVisibility()
     }
 
@@ -318,10 +298,13 @@ class OverlayService : Service() {
             width,
             height,
             type,
-            // 可聚焦（要打字），但面板以外的触摸继续传给下面的 App
+            // 面板以外的触摸继续传给下面的 App。
+            // 一开始故意 NOT_FOCUSABLE：刚展开时不抢广告的焦点，视频该播还播；
+            // 手指按到面板上再切成可聚焦（makePanelFocusable）。
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -349,6 +332,7 @@ class OverlayService : Service() {
             return
         }
         savingState.value = true
+        panel?.render(draft, true)
         scope.launch {
             runCatching { AnalysisSaver.save(app.container.db, draft) }
                 .onSuccess {
@@ -359,6 +343,7 @@ class OverlayService : Service() {
                 }
                 .onFailure {
                     savingState.value = false
+                    panel?.render(draftState.value, false)
                     toast("保存失败：${it.message}")
                 }
         }
@@ -376,6 +361,14 @@ class OverlayService : Service() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun isDark(s: AppSettings): Boolean = when (s.dark) {
+        DarkPref.LIGHT -> false
+        DarkPref.DARK -> true
+        DarkPref.SYSTEM ->
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+    }
 
     private fun startAsForeground() {
         val manager = getSystemService(NotificationManager::class.java)
@@ -420,19 +413,5 @@ class OverlayService : Service() {
 
         /** 面板高度占屏幕的比例 */
         private const val PANEL_HEIGHT_RATIO = 0.48f
-    }
-}
-
-/** 面板窗口不是 Activity，返回键不会有人处理，这里自己吃掉：收起面板 */
-private class PanelContainer(context: Context) : FrameLayout(context) {
-
-    var onBack: (() -> Unit)? = null
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-            onBack?.invoke()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 }

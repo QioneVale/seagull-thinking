@@ -238,6 +238,7 @@ fun AppRoot(vm: AppViewModel) {
                         vm = vm,
                         onPersonalize = { nav.navigate("settings/personalize") },
                         onPlan = { nav.navigate("settings/plan") },
+                        onSchema = { nav.navigate("settings/schema") },
                         onStorage = { nav.navigate("settings/storage") }
                     )
                 }
@@ -246,6 +247,9 @@ fun AppRoot(vm: AppViewModel) {
                 }
                 composable("settings/plan") {
                     PlanScreen(vm = vm, onBack = { nav.popBackStack() })
+                }
+                composable("settings/schema") {
+                    SchemaScreen(vm = vm, onBack = { nav.popBackStack() })
                 }
                 composable("settings/storage") {
                     StorageScreen(vm = vm, onBack = { nav.popBackStack() })

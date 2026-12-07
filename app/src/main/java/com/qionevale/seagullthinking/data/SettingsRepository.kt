@@ -59,7 +59,9 @@ data class AppSettings(
     /** 离开 App 后是否自动弹出广告分析悬浮窗 */
     val overlayEnabled: Boolean = true,
     /** 已经"叼回窝里"过的最后一条记录 id；比它新的记录还没在首页表演过 */
-    val celebratedRecord: Long = 0L
+    val celebratedRecord: Long = 0L,
+    /** 广告分析要填的维度，用户可以在设置里改 */
+    val schema: AnalysisSchema = AnalysisSchema.DEFAULT
 )
 
 class SettingsRepository(private val context: Context) {
@@ -78,6 +80,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_NEXT = booleanPreferencesKey("auto_next")
         val OVERLAY = booleanPreferencesKey("overlay_enabled")
         val CELEBRATED = longPreferencesKey("celebrated_record")
+        val SCHEMA = stringPreferencesKey("analysis_schema")
     }
 
     val flow: Flow<AppSettings> = context.settingsStore.data.map { p ->
@@ -93,7 +96,8 @@ class SettingsRepository(private val context: Context) {
             exportTreeUri = p[Keys.EXPORT_TREE]?.takeIf { it.isNotBlank() },
             autoNext = p[Keys.AUTO_NEXT] ?: true,
             overlayEnabled = p[Keys.OVERLAY] ?: true,
-            celebratedRecord = p[Keys.CELEBRATED] ?: 0L
+            celebratedRecord = p[Keys.CELEBRATED] ?: 0L,
+            schema = decodeSchema(p[Keys.SCHEMA])
         )
     }
 
@@ -114,7 +118,67 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOverlayEnabled(v: Boolean) = edit { it[Keys.OVERLAY] = v }
     suspend fun setCelebratedRecord(id: Long) = edit { it[Keys.CELEBRATED] = id }
 
+    suspend fun setSchema(schema: AnalysisSchema) = edit {
+        it[Keys.SCHEMA] = gson.toJson(schema.toDto())
+    }
+
+    /** 存的是精简化 JSON：只留 id / 名称 / 提示，序号每次读出来重排 */
+    private fun decodeSchema(raw: String?): AnalysisSchema {
+        if (raw.isNullOrBlank()) return AnalysisSchema.DEFAULT
+        return runCatching {
+            val dto = gson.fromJson(raw, SchemaDto::class.java)
+                ?: return@runCatching AnalysisSchema.DEFAULT
+            AnalysisSchema.normalize(dto.toSchema())
+        }.getOrDefault(AnalysisSchema.DEFAULT)
+    }
+
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.settingsStore.edit { block(it) }
     }
+
+    // ---------------- schema <-> json ----------------
+
+    private data class SchemaDto(val dimensions: List<DimDto>? = null)
+
+    private data class DimDto(
+        val id: String? = null,
+        val title: String? = null,
+        val subtitle: String? = null,
+        val fields: List<FieldDto>? = null
+    )
+
+    private data class FieldDto(
+        val id: String? = null,
+        val name: String? = null,
+        val placeholder: String? = null
+    )
+
+    private fun AnalysisSchema.toDto() = SchemaDto(
+        dimensions = dimensions.map { d ->
+            DimDto(
+                id = d.id,
+                title = d.title,
+                subtitle = d.subtitle,
+                fields = d.fields.map { f -> FieldDto(f.id, f.name, f.placeholder) }
+            )
+        }
+    )
+
+    private fun SchemaDto.toSchema(): AnalysisSchema = AnalysisSchema(
+        dimensions = dimensions.orEmpty().mapIndexed { i, d ->
+            Dimension(
+                id = d.id.orEmpty(),
+                number = i + 1,
+                title = d.title.orEmpty(),
+                subtitle = d.subtitle.orEmpty(),
+                fields = d.fields.orEmpty().mapIndexed { j, f ->
+                    DimField(
+                        id = f.id.orEmpty(),
+                        name = f.name.orEmpty(),
+                        placeholder = f.placeholder.orEmpty()
+                    )
+                }
+            )
+        }
+    )
 }

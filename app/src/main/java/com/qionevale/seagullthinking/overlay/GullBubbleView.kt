@@ -14,7 +14,7 @@ import kotlin.math.abs
  * 悬浮在别的 App 之上的海鸥按钮。
  *
  * 画风和首页那只海鸥一致：粗描边、平涂、圆头小眼、黄色喙带红点。
- * 外圈一圈进度弧表示十二页填了多少。
+ * 外圈一圈进度弧表示这次分析填了多少。
  */
 class GullBubbleView(context: Context) : View(context) {
 

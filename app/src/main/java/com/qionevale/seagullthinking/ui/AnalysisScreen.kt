@@ -54,11 +54,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qionevale.seagullthinking.data.Dimensions
 import kotlinx.coroutines.launch
 
 /**
- * 广告分析：十二个维度，一个维度一页。
+ * 广告分析：一个维度一页，维度由用户在设置里定。
  *
  * 页名用大一号黑体放在页面顶部，说明用正常字体跟在下面；
  * 每个字段名用正常黑色字体，填写提示用浅色字放在输入框里当占位词。
@@ -78,14 +77,17 @@ fun AnalysisScreen(
     overlayReady: Boolean = false
 ) {
     val draft by vm.draft.collectAsState()
+    val settings by vm.settings.collectAsState()
+    /** 用户可以在设置里改维度，这里每次都用最新的那套 */
+    val schema = settings.schema
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var confirmAbandon by remember { mutableStateOf(false) }
     var confirmSave by remember { mutableStateOf(false) }
 
-    val page = draft.page.coerceIn(0, Dimensions.count - 1)
-    val dim = Dimensions.dimension(page)
-    val isLast = page == Dimensions.count - 1
+    val lastIndex = (schema.count - 1).coerceAtLeast(0)
+    val page = draft.page.coerceIn(0, lastIndex)
+    val isLast = page == lastIndex
     val scroll = rememberScrollState()
 
     // 从悬浮窗进来时草稿可能还没开，补一次（已有草稿不会覆盖）
@@ -94,14 +96,14 @@ fun AnalysisScreen(
     }
 
     fun goTo(target: Int) {
-        val p = target.coerceIn(0, Dimensions.count - 1)
+        val p = target.coerceIn(0, lastIndex)
         vm.setDraftPage(p)
         scope.launch { scroll.animateScrollTo(0) }
     }
 
     fun save() {
         if (saving) return
-        if (draft.filledFields == 0) {
+        if (draft.filledFields(schema) == 0) {
             vm.say("至少写一个字段再保存")
             return
         }
@@ -156,7 +158,7 @@ fun AnalysisScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "第 ${page + 1} / ${Dimensions.count} 页 · 已填 ${draft.filledFields} / ${Dimensions.fieldCount} 项",
+                    "第 ${page + 1} / ${schema.count} 页 · 已填 ${draft.filledFields(schema)} / ${schema.fieldCount} 项",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -177,7 +179,7 @@ fun AnalysisScreen(
         }
 
         LinearProgressIndicator(
-            progress = { (page + 1f) / Dimensions.count },
+            progress = { (page + 1f) / schema.count.coerceAtLeast(1) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
@@ -186,7 +188,7 @@ fun AnalysisScreen(
             trackColor = MaterialTheme.colorScheme.surfaceVariant
         )
 
-        // 十二页的页码条：点一下直接跳
+        // 页码条：点一下直接跳
         Row(
             Modifier
                 .fillMaxWidth()
@@ -194,9 +196,9 @@ fun AnalysisScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Dimensions.list.forEachIndexed { i, d ->
+            schema.dimensions.forEachIndexed { i, d ->
                 val current = i == page
-                val filled = draft.filledIn(i)
+                val filled = draft.filledIn(d)
                 val total = d.fields.size
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -243,7 +245,7 @@ fun AnalysisScreen(
                 },
                 label = "dimension"
             ) { i ->
-                val d = Dimensions.dimension(i)
+                val d = schema.dimension(i.coerceIn(0, lastIndex))
                 Column {
                     // 页面名称：大一号黑色字体
                     Text(
@@ -271,8 +273,8 @@ fun AnalysisScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         SeagullTextField(
-                            value = draft.value(i, fieldIndex),
-                            onValueChange = { vm.setDraftValue(i, fieldIndex, it) },
+                            value = draft.value(d, field),
+                            onValueChange = { vm.setDraftValue(d.id, field.id, it) },
                             // 填写提示：浅色字，放在内容填写栏里当占位词
                             placeholder = field.placeholder,
                             minLines = 2,
@@ -329,7 +331,7 @@ fun AnalysisScreen(
     if (confirmSave) {
         ConfirmDialog(
             title = "现在就保存？",
-            text = "还有 ${Dimensions.count - page - 1} 页没翻到。已填 ${draft.filledFields} 项，保存后会存进「记录」。",
+            text = "还有 ${schema.count - page - 1} 页没翻到。已填 ${draft.filledFields(schema)} 项，保存后会存进「记录」。",
             confirmText = "保存",
             onDismiss = { confirmSave = false },
             onConfirm = { confirmSave = false; save() }
@@ -339,7 +341,7 @@ fun AnalysisScreen(
     if (confirmAbandon) {
         ConfirmDialog(
             title = "放弃这次分析？",
-            text = "已经写下的 ${draft.filledFields} 项会被清空，不会留下记录。",
+            text = "已经写下的 ${draft.filledFields(schema)} 项会被清空，不会留下记录。",
             confirmText = "放弃",
             onDismiss = { confirmAbandon = false },
             onConfirm = {

@@ -24,7 +24,6 @@ import com.qionevale.seagullthinking.data.AnalysisDraft
 import com.qionevale.seagullthinking.data.AnalysisSaver
 import com.qionevale.seagullthinking.data.AppSettings
 import com.qionevale.seagullthinking.data.DarkPref
-import com.qionevale.seagullthinking.data.Dimensions
 import com.qionevale.seagullthinking.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,12 +142,13 @@ class OverlayService : Service() {
             app.container.draft.draft.collect { draft ->
                 draftState.value = draft
                 bubble?.apply {
-                    progress = draft.filledFields.toFloat() / Dimensions.fieldCount
-                    badge = draft.filledFields
+                    val sc = settingsState.value.schema
+                    progress = draft.filledFields(sc).toFloat() / sc.fieldCount.coerceAtLeast(1)
+                    badge = draft.filledFields(sc)
                 }
                 // 在别处保存 / 放弃了这次分析，面板也跟着收
                 if (!draft.active && panelOpen) closePanel()
-                else panel?.render(draft, savingState.value)
+                else panel?.render(draft, settingsState.value.schema, savingState.value)
             }
         }
         scope.launch {
@@ -157,7 +157,7 @@ class OverlayService : Service() {
                 bubble?.accent = s.accent.argb.toInt()
                 panel?.let {
                     it.applyTheme(s.accent.argb.toInt(), isDark(s))
-                    it.render(draftState.value, savingState.value)
+                    it.render(draftState.value, s.schema, savingState.value)
                 }
             }
         }
@@ -238,7 +238,7 @@ class OverlayService : Service() {
                 }
             }
             view.applyTheme(settingsState.value.accent.argb.toInt(), isDark(settingsState.value))
-            view.render(store.draft.value, savingState.value)
+            view.render(store.draft.value, settingsState.value.schema, savingState.value)
 
             val lp = buildPanelParams()
             panel = view
@@ -331,14 +331,15 @@ class OverlayService : Service() {
     private fun saveFromPanel() {
         if (savingState.value) return
         val draft = draftState.value
-        if (draft.filledFields == 0) {
+        val schema = settingsState.value.schema
+        if (draft.filledFields(schema) == 0) {
             toast("至少写一个字段再保存")
             return
         }
         savingState.value = true
-        panel?.render(draft, true)
+        panel?.render(draft, settingsState.value.schema, true)
         scope.launch {
-            runCatching { AnalysisSaver.save(app.container.db, draft) }
+            runCatching { AnalysisSaver.save(app.container.db, draft, schema) }
                 .onSuccess {
                     savingState.value = false
                     toast("已存入「记录」")
@@ -347,7 +348,7 @@ class OverlayService : Service() {
                 }
                 .onFailure {
                     savingState.value = false
-                    panel?.render(draftState.value, false)
+                    panel?.render(draftState.value, settingsState.value.schema, false)
                     toast("保存失败：${it.message}")
                 }
         }

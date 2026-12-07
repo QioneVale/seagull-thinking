@@ -22,7 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.qionevale.seagullthinking.data.AnalysisDraft
-import com.qionevale.seagullthinking.data.Dimensions
+import com.qionevale.seagullthinking.data.AnalysisSchema
 import kotlin.math.abs
 
 /**
@@ -39,7 +39,7 @@ import kotlin.math.abs
  */
 internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
 
-    var onValue: ((Int, Int, String) -> Unit)? = null
+    var onValue: ((String, String, String) -> Unit)? = null
     var onPage: ((Int) -> Unit)? = null
     var onSave: (() -> Unit)? = null
     var onCollapse: (() -> Unit)? = null
@@ -77,6 +77,9 @@ internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
     private val prevBtn = TextView(context)
     private val nextBtn = TextView(context)
     private val saveBtn = TextView(context)
+
+/** 当前这套维度（用户在设置里改了要跟着变） */
+    private var schema: AnalysisSchema = AnalysisSchema.DEFAULT
 
     /** 当前展示的是第几页；-1 表示还没渲染过 */
     private var page = -1
@@ -193,7 +196,9 @@ internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
         prevBtn.text = "上一页"
         prevBtn.setOnClickListener { if (page > 0) onPage?.invoke(page - 1) }
         nextBtn.text = "下一页"
-        nextBtn.setOnClickListener { if (page < Dimensions.count - 1) onPage?.invoke(page + 1) }
+        nextBtn.setOnClickListener {
+            if (page < schema.count - 1) onPage?.invoke(page + 1)
+        }
         saveBtn.text = "保存"
         saveBtn.setOnClickListener { onSave?.invoke() }
 
@@ -272,23 +277,29 @@ internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
 
     // ================= 渲染 =================
 
-    fun render(draft: AnalysisDraft, saving: Boolean) {
-        val p = draft.page.coerceIn(0, Dimensions.count - 1)
+    fun render(draft: AnalysisDraft, schema: AnalysisSchema, saving: Boolean) {
+        if (schema.count == 0) return
+        val changed = this.schema !== schema
+        this.schema = schema
+        if (changed) builtPage = -1
+
+        val lastIndex = (schema.count - 1).coerceAtLeast(0)
+        val p = draft.page.coerceIn(0, lastIndex)
         if (p != page || builtPage != p) {
             page = p
             rebuildFields(draft)
         }
 
-        val dim = Dimensions.dimension(page)
+        val dim = schema.dimension(page)
         titleTv.text = dim.heading
         captionTv.text = dim.caption
-        pageTv.text = "${page + 1}/${Dimensions.count}"
-        filledTv.text = "已填 ${draft.filledFields}/${Dimensions.fieldCount}"
+        pageTv.text = "${page + 1}/${schema.count}"
+        filledTv.text = "已填 ${draft.filledFields(schema)}/${schema.fieldCount}"
 
         prevBtn.alpha = if (page > 0) 1f else 0.4f
         prevBtn.isEnabled = page > 0
 
-        val last = page == Dimensions.count - 1
+        val last = page == lastIndex
         nextBtn.visibility = if (last) GONE else VISIBLE
         saveBtn.visibility = if (last) VISIBLE else GONE
         saveBtn.text = if (saving) "保存中…" else "保存"
@@ -298,7 +309,11 @@ internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
 
     private fun rebuildFields(draft: AnalysisDraft) {
         content.removeAllViews()
-        val dim = Dimensions.dimension(page)
+        if (schema.count == 0) {
+            builtPage = page
+            return
+        }
+        val dim = schema.dimension(page.coerceIn(0, schema.count - 1))
 
         dim.fields.forEachIndexed { index, field ->
             val label = TextView(context).apply {
@@ -334,13 +349,13 @@ internal class AnalysisPanelView(context: Context) : FrameLayout(context) {
                 minLines = 1
                 maxLines = 4
                 isSingleLine = false
-                setText(draft.value(page, index))
+                setText(draft.value(dim, field))
                 setSelection(text.length)
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                     override fun afterTextChanged(s: Editable?) {
-                        onValue?.invoke(page, index, s?.toString().orEmpty())
+                        onValue?.invoke(dim.id, field.id, s?.toString().orEmpty())
                     }
                 })
             }

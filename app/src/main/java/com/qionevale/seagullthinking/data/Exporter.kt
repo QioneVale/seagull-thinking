@@ -16,28 +16,23 @@ class Exporter(private val context: Context, private val db: AppDatabase) {
         val record = db.adRecordDao().byId(recordId)
             ?: throw IllegalStateException("这条记录已经不在了")
         val answers = db.analysisAnswerDao().forRecord(recordId)
-            .associate { it.dimIndex to it.fieldIndex to it.content }
+        val dims = answers.toDimSnapshots()
         val legacy = db.analysisItemDao().forRecord(recordId)
 
         val sb = StringBuilder()
         sb.append("# 广告分析：").append(record.title).append("\n\n")
         sb.append("- 看到广告：").append(Fmt.full(record.watchedAt)).append('\n')
         sb.append("- 写完分析：").append(Fmt.full(record.analysisDoneAt)).append('\n')
-        sb.append("- 已填字段：").append(answers.size).append(" / ").append(Dimensions.fieldCount).append('\n')
+        sb.append("- 已填字段：").append(answers.size).append(" 项\n")
         sb.append("- 导出时间：").append(Fmt.full(System.currentTimeMillis())).append("\n\n")
 
-        Dimensions.list.forEachIndexed { dimIndex, dim ->
-            sb.append("## ").append(dim.heading).append('\n')
-            sb.append(dim.caption).append("\n\n")
-            val filled = dim.fields.indices.filter { answers[dimIndex to it]?.isNotBlank() == true }
-            if (filled.isEmpty()) {
-                sb.append("_未填_\n\n")
-            } else {
-                filled.forEach { fieldIndex ->
-                    val field = dim.fields[fieldIndex]
-                    sb.append("**").append(field.name).append("**\n\n")
-                    sb.append(answers[dimIndex to fieldIndex]!!.trim()).append("\n\n")
-                }
+        dims.forEach { snap ->
+            sb.append("## ").append(snap.heading).append('\n')
+            if (snap.caption.isNotBlank()) sb.append(snap.caption).append("\n\n")
+            else sb.append('\n')
+            snap.items.forEach { a ->
+                sb.append("**").append(a.displayFieldName()).append("**\n\n")
+                sb.append(a.content.trim()).append("\n\n")
             }
         }
 
@@ -83,19 +78,15 @@ class Exporter(private val context: Context, private val db: AppDatabase) {
             o.addProperty("note", r.note)
             o.addProperty("noteAt", Fmt.full(r.noteAt))
 
-            val byDim = answers[r.id].orEmpty().groupBy { it.dimIndex }
-            val dims = JsonArray()
-            Dimensions.list.forEachIndexed { dimIndex, dim ->
-                val list = byDim[dimIndex].orEmpty()
-                if (list.isEmpty()) return@forEachIndexed
-                dims.add(JsonObject().apply {
-                    addProperty("dimension", dim.heading)
-                    addProperty("caption", dim.caption)
+            val dimsJson = JsonArray()
+            answers[r.id].orEmpty().toDimSnapshots().forEach { snap ->
+                dimsJson.add(JsonObject().apply {
+                    addProperty("dimension", snap.heading)
+                    addProperty("caption", snap.caption)
                     add("fields", JsonArray().apply {
-                        list.forEach { a ->
-                            val field = dim.fields.getOrNull(a.fieldIndex)
+                        snap.items.forEach { a ->
                             add(JsonObject().apply {
-                                addProperty("name", field?.name ?: "字段 ${a.fieldIndex + 1}")
+                                addProperty("name", a.displayFieldName())
                                 addProperty("content", a.content)
                                 addProperty("updatedAt", Fmt.full(a.updatedAt))
                             })
@@ -103,7 +94,7 @@ class Exporter(private val context: Context, private val db: AppDatabase) {
                     })
                 })
             }
-            o.add("dimensions", dims)
+            o.add("dimensions", dimsJson)
 
             val legacy = JsonArray()
             items[r.id].orEmpty().forEach { a ->
@@ -183,13 +174,12 @@ class Exporter(private val context: Context, private val db: AppDatabase) {
                 rows++
             } else {
                 list.forEach { a ->
-                    val dim = Dimensions.list.getOrNull(a.dimIndex)
                     sb.append(csv(Fmt.dayKey(r.watchedAt))).append(',')
                         .append(csv(r.title)).append(',')
                         .append(csv(Fmt.full(r.watchedAt))).append(',')
                         .append(csv(Fmt.full(r.analysisDoneAt))).append(',')
-                        .append(csv(dim?.heading ?: "维度 ${a.dimIndex + 1}")).append(',')
-                        .append(csv(dim?.fields?.getOrNull(a.fieldIndex)?.name ?: "字段 ${a.fieldIndex + 1}")).append(',')
+                        .append(csv("${a.dimIndex + 1}. ${a.displayDimTitle()}")).append(',')
+                        .append(csv(a.displayFieldName())).append(',')
                         .append(csv(a.content)).append(',')
                         .append(csv(r.note)).append(',')
                         .append(csv(Fmt.full(r.noteAt))).append('\n')

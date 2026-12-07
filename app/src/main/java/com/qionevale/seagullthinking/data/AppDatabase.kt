@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MusicMode::class,
         Track::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -76,13 +76,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 3 → 4：维度可以自定义了。给 analysis_answers 补上保存时的名字快照，
+         * 老数据留空串，读的时候按默认十二维度还原。
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf("dimId", "dimTitle", "dimSubtitle", "fieldId", "fieldName").forEach { col ->
+                    db.execSQL(
+                        "ALTER TABLE `analysis_answers` ADD COLUMN `$col` TEXT NOT NULL DEFAULT ''"
+                    )
+                }
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "seagull.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

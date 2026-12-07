@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.qionevale.seagullthinking.data.AdRecord
 import com.qionevale.seagullthinking.data.AnalysisAnswer
-import com.qionevale.seagullthinking.data.Dimensions
 import com.qionevale.seagullthinking.data.Fmt
 import kotlinx.coroutines.launch
 
@@ -198,7 +197,7 @@ private fun RecordRow(record: AdRecord, filled: Int, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${Fmt.clock(record.watchedAt)} · 已填 $filled / ${Dimensions.fieldCount} 项",
+                    "${Fmt.clock(record.watchedAt)} · 已填 $filled 项",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

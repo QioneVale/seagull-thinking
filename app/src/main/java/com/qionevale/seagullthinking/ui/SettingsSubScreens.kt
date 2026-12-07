@@ -505,7 +505,7 @@ fun StorageScreen(vm: AppViewModel, onBack: () -> Unit) {
             SectionLabel("导出")
             SeagullCard {
                 Text(
-                    "JSON 是完整备份（含十二维度分析、随笔、语录、听歌统计）；CSV 方便丢进 Excel 复盘。\n单条分析可以在「记录」里点开那条，单独导出成一个 Markdown 文件。",
+                    "JSON 是完整备份（含分析记录、随笔、语录、听歌统计）；CSV 方便丢进 Excel 复盘。\n单条分析可以在「记录」里点开那条，单独导出成一个 Markdown 文件。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

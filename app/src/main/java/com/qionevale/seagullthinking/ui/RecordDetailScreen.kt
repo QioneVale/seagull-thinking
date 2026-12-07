@@ -35,7 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.qionevale.seagullthinking.data.Dimensions
+import com.qionevale.seagullthinking.data.displayFieldName
+import com.qionevale.seagullthinking.data.toDimSnapshots
 import com.qionevale.seagullthinking.data.Fmt
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -43,7 +44,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 一条记录的详情：十二个维度的分析内容，点「导出」写成一个 Markdown 文件到手机本地。
+ * 一条记录的详情：当时填过的维度与内容，点「导出」写成一个 Markdown 文件到手机本地。
  */
 @Composable
 fun RecordDetailScreen(
@@ -65,7 +66,7 @@ fun RecordDetailScreen(
     val answers = remember(allAnswers, recordId) {
         allAnswers.filter { it.recordId == recordId }
     }
-    val byDim = remember(answers) { groupAnswers(answers) }
+    val dims = remember(answers) { answers.toDimSnapshots() }
     val legacy = remember(allLegacy, recordId) {
         allLegacy.filter { it.recordId == recordId }
     }
@@ -140,7 +141,7 @@ fun RecordDetailScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "已填 ${answers.size} / ${Dimensions.fieldCount} 项",
+                    "共填了 ${answers.size} 项",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -170,37 +171,26 @@ fun RecordDetailScreen(
 
             Spacer(Modifier.height(18.dp))
 
-            // 十二个维度
-            Dimensions.list.forEachIndexed { dimIndex, dim ->
-                val list = byDim[dimIndex].orEmpty()
+            // 当时填过的维度（名字取自记录里的快照）
+            dims.forEach { snap ->
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    dim.heading,
+                    snap.heading,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Text(
-                    dim.caption,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (snap.caption.isNotBlank()) {
+                    Text(
+                        snap.caption,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 SeagullCard {
-                    if (list.isEmpty()) {
-                        Text(
-                            "这一维没填",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        list.forEach { a ->
-                            val field = dim.fields.getOrNull(a.fieldIndex)
-                            AnswerBlock(
-                                name = field?.name ?: "字段 ${a.fieldIndex + 1}",
-                                content = a.content
-                            )
-                        }
+                    snap.items.forEach { a ->
+                        AnswerBlock(name = a.displayFieldName(), content = a.content)
                     }
                 }
             }
@@ -279,7 +269,7 @@ fun RecordDetailScreen(
     if (confirmDelete) {
         ConfirmDialog(
             title = "删除这条记录？",
-            text = "${record.title}\n十二维度的分析内容和随笔会一起删掉。",
+            text = "${record.title}\n这条记录的分析内容和随笔会一起删掉。",
             confirmText = "删除",
             onDismiss = { confirmDelete = false },
             onConfirm = {

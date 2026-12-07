@@ -157,7 +157,7 @@ fun HomeScreen(
         ) {
             Text(
                 when {
-                    draft.active -> "有一条分析还没存，点海鸥接着填（已填 ${draft.filledFields} 项）"
+                    draft.active -> "有一条分析还没存，点海鸥接着填（已填 ${draft.filledFields(settings.schema)} 项）"
                     done >= target -> "今天的薯条吃饱了，还想拆就继续点它"
                     else -> "点一下海鸥，它飞去码头搞薯条，你去找一条广告来拆"
                 },

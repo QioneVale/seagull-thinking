@@ -1,5 +1,6 @@
 package com.qionevale.seagullthinking.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -24,8 +25,12 @@ data class AdRecord(
 )
 
 /**
- * 十二维度分析里的一个字段答案。
- * dimIndex / fieldIndex 对应 [Dimensions] 里的位置，label 只留作旧数据兼容。
+ * 一条分析里某个字段的答案。
+ *
+ * dimIndex / fieldIndex 是保存那一刻的位置，只用来排序；
+ * 真正的名字存在 dimTitle / fieldName 里当快照 —— 用户以后怎么改维度，
+ * 旧记录都还按当时的叫法显示，不会串位。
+ * 早期版本没有快照列，读出来是空串，按默认十二维度还原。
  */
 @Entity(tableName = "analysis_answers", indices = [Index("recordId")])
 data class AnalysisAnswer(
@@ -36,7 +41,17 @@ data class AnalysisAnswer(
     /** 该维第几个字段，0 起 */
     val fieldIndex: Int,
     val content: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /** 保存时的维度 id */
+    @ColumnInfo(defaultValue = "") val dimId: String = "",
+    /** 保存时的维度名，如「投放主体/推广标的」 */
+    @ColumnInfo(defaultValue = "") val dimTitle: String = "",
+    /** 保存时的维度说明 */
+    @ColumnInfo(defaultValue = "") val dimSubtitle: String = "",
+    /** 保存时的字段 id */
+    @ColumnInfo(defaultValue = "") val fieldId: String = "",
+    /** 保存时的字段名，如「投放主体」 */
+    @ColumnInfo(defaultValue = "") val fieldName: String = ""
 )
 
 /** 旧版本的自由分析点（人群/场景/…），保留只为不丢老记录 */

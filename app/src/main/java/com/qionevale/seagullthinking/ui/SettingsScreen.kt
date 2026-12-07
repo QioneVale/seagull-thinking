@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +43,7 @@ fun SettingsScreen(
     vm: AppViewModel,
     onPersonalize: () -> Unit,
     onPlan: () -> Unit,
+    onSchema: () -> Unit,
     onStorage: () -> Unit
 ) {
     val settings by vm.settings.collectAsState()
@@ -68,6 +70,12 @@ fun SettingsScreen(
                 title = "薯条计划设置",
                 desc = "每天 ${settings.dailyTarget} 条 · 悬浮窗${if (settings.overlayEnabled) "开" else "关"}"
             ) { onPlan() }
+            Spacer(Modifier.height(10.dp))
+            SettingsEntry(
+                icon = Icons.Rounded.Tune,
+                title = "分析维度",
+                desc = "${settings.schema.count} 个维度 · ${settings.schema.fieldCount} 个字段 · 可自己增删"
+            ) { onSchema() }
             Spacer(Modifier.height(10.dp))
             SettingsEntry(
                 icon = Icons.Rounded.Storage,
@@ -112,9 +120,9 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("海鸥思维 1.1.0", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("海鸥思维 1.3.0", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "自己找广告，拆成十二个维度；听音乐，把日子过成节奏。",
+                            "自己找广告，按自己的维度拆；听音乐，把日子过成节奏。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -19,44 +19,62 @@ import java.io.File
 /**
  * 一次广告分析的草稿。
  *
- * App 内的分析页和悬浮窗拉起的分析页是两个 Activity，但它们必须看到同一份草稿，
- * 所以草稿放在进程级的 [DraftStore] 里，并且落盘，进程被杀也不丢。
+ * 内容按「维度 id / 字段 id」存，而不是按第几个维度、第几个字段。
+ * 这样用户在设置里删掉别的维度、调整顺序、改名字，已经填的东西都不会串位。
+ * App 内的分析页和悬浮窗共用这一份，落盘之后进程被杀也不丢。
  */
 data class AnalysisDraft(
     /** 开始这次分析的时刻（点海鸥 / 点悬浮窗的那一刻）；0 表示当前没有进行中的分析 */
     val startedAt: Long = 0L,
     /** 停在哪一页，0 起 */
     val page: Int = 0,
-    /** key = Dimensions.key(dimIndex, fieldIndex) */
+    /** key = "dimId/fieldId" */
     val values: Map<String, String> = emptyMap()
 ) {
     val active: Boolean get() = startedAt > 0L
 
-    fun value(dimIndex: Int, fieldIndex: Int): String =
-        values[Dimensions.key(dimIndex, fieldIndex)].orEmpty()
+    fun value(dim: Dimension, field: DimField): String = value(dim.id, field.id)
 
-    fun with(dimIndex: Int, fieldIndex: Int, text: String): AnalysisDraft =
-        copy(values = values + (Dimensions.key(dimIndex, fieldIndex) to text))
+    fun value(dimId: String, fieldId: String): String =
+        values[key(dimId, fieldId)].orEmpty()
 
-    fun filledIn(dimIndex: Int): Int =
-        Dimensions.list[dimIndex].fields.indices.count { value(dimIndex, it).isNotBlank() }
+    fun with(dimId: String, fieldId: String, text: String): AnalysisDraft =
+        copy(values = values + (key(dimId, fieldId) to text))
 
-    val filledFields: Int
-        get() = Dimensions.list.indices.sumOf { filledIn(it) }
+    /** 这一维填了几个字段 */
+    fun filledIn(dim: Dimension): Int =
+        dim.fields.count { value(dim, it).isNotBlank() }
 
-    val filledDimensions: Int
-        get() = Dimensions.list.indices.count { filledIn(it) > 0 }
+    /** 整套维度一共填了多少个字段 */
+    fun filledFields(schema: AnalysisSchema): Int =
+        schema.dimensions.sumOf { filledIn(it) }
 
-    /** 记录列表里的标题：优先用推广标的，其次投放主体，都没有就按时间命名 */
-    fun deriveTitle(): String {
-        val product = value(0, 1).trim()
-        val advertiser = value(0, 0).trim()
-        val base = when {
-            product.isNotBlank() -> product
-            advertiser.isNotBlank() -> advertiser
-            else -> "未命名广告"
+    /** 有几个维度动过笔 */
+    fun filledDimensions(schema: AnalysisSchema): Int =
+        schema.dimensions.count { filledIn(it) > 0 }
+
+    /** 记录列表里的标题：取第一个写了内容的字段，太长就截断 */
+    fun deriveTitle(schema: AnalysisSchema): String {
+        val first = schema.dimensions.asSequence()
+            .flatMap { d -> d.fields.asSequence().map { f -> value(d, f).trim() } }
+            .firstOrNull { it.isNotBlank() }
+        return (first ?: "未命名广告").replace(Regex("\\s+"), " ").take(40)
+    }
+
+    companion object {
+        fun key(dimId: String, fieldId: String): String = "$dimId/$fieldId"
+
+        /** 旧版本按 d0.f1 这种下标存，读盘时转成 id */
+        private val LEGACY_KEY = Regex("^d(\\d+)\\.f(\\d+)$")
+
+        fun migrateKey(key: String): String {
+            val m = LEGACY_KEY.find(key) ?: return key
+            // 老数据一定是按默认十二维度存的，用默认表还原 id
+            val dim = AnalysisSchema.DEFAULT.dimensions.getOrNull(m.groupValues[1].toInt())
+                ?: return ""
+            val field = dim.fields.getOrNull(m.groupValues[2].toInt()) ?: return ""
+            return key(dim.id, field.id)
         }
-        return base.replace(Regex("\\s+"), " ").take(40)
     }
 }
 
@@ -73,7 +91,7 @@ class DraftStore(private val context: Context) {
     private val _draft = MutableStateFlow(AnalysisDraft())
     val draft: StateFlow<AnalysisDraft> = _draft.asStateFlow()
 
-    /** 只在第一次调用时读盘；两个 Activity 同时启动也不会读两次 */
+    /** 只在第一次调用时读盘；两个入口同时启动也不会读两次 */
     suspend fun ensureLoaded() {
         if (loaded) return
         mutex.withLock {
@@ -85,10 +103,13 @@ class DraftStore(private val context: Context) {
                 if (text.isBlank()) return@runCatching
                 val type = object : TypeToken<Persisted>() {}.type
                 val p: Persisted = gson.fromJson(text, type) ?: return@runCatching
+                val values = p.values.orEmpty()
+                    .mapKeys { AnalysisDraft.migrateKey(it.key) }
+                    .filterKeys { it.isNotBlank() }
                 _draft.value = AnalysisDraft(
                     startedAt = p.startedAt,
-                    page = p.page.coerceIn(0, Dimensions.count - 1),
-                    values = p.values.orEmpty()
+                    page = p.page.coerceAtLeast(0),
+                    values = values
                 )
             }
         }
@@ -101,18 +122,18 @@ class DraftStore(private val context: Context) {
         persist()
     }
 
-    fun setValue(dimIndex: Int, fieldIndex: Int, text: String) {
+    fun setValue(dimId: String, fieldId: String, text: String) {
         val cur = _draft.value
         if (!cur.active) return
-        if (cur.value(dimIndex, fieldIndex) == text) return
-        _draft.value = cur.with(dimIndex, fieldIndex, text)
+        if (cur.value(dimId, fieldId) == text) return
+        _draft.value = cur.with(dimId, fieldId, text)
         persist()
     }
 
     fun setPage(page: Int) {
         val cur = _draft.value
         if (!cur.active) return
-        val p = page.coerceIn(0, Dimensions.count - 1)
+        val p = page.coerceAtLeast(0)
         if (cur.page == p) return
         _draft.value = cur.copy(page = p)
         persist()

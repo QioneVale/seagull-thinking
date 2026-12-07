@@ -12,6 +12,7 @@ import com.qionevale.seagullthinking.data.AnalysisAnswer
 import com.qionevale.seagullthinking.data.AnalysisDraft
 import com.qionevale.seagullthinking.data.AnalysisItem
 import com.qionevale.seagullthinking.data.AnalysisSaver
+import com.qionevale.seagullthinking.data.AnalysisSchema
 import com.qionevale.seagullthinking.data.AppSettings
 import com.qionevale.seagullthinking.data.Files
 import com.qionevale.seagullthinking.data.MusicMode
@@ -150,8 +151,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setDraftValue(dimIndex: Int, fieldIndex: Int, text: String) {
-        draftStore.setValue(dimIndex, fieldIndex, text)
+    fun setDraftValue(dimId: String, fieldId: String, text: String) {
+        draftStore.setValue(dimId, fieldId, text)
+    }
+
+    /** 设置页改完维度后调用：存起来，下一次分析就按新维度出页 */
+    fun setSchema(schema: AnalysisSchema) {
+        viewModelScope.launch {
+            settingsRepo.setSchema(schema)
+            say("分析维度已保存")
+        }
     }
 
     fun setDraftPage(page: Int) {
@@ -168,7 +177,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 返回新记录的 id。
      */
     suspend fun saveAnalysis(): Long {
-        val id = AnalysisSaver.save(db, draft.value)
+        val id = AnalysisSaver.save(db, draft.value, settings.value.schema)
         draftStore.clear()
         OverlayController.stop(ctx)
         return id

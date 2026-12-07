@@ -56,10 +56,22 @@ import com.qionevale.seagullthinking.data.Dimension
  */
 @Composable
 fun SchemaScreen(vm: AppViewModel, onBack: () -> Unit) {
-    val settings by vm.settings.collectAsState()
+    val loadedSchema by vm.schema.collectAsState()
+    val schema = loadedSchema
+
+    // DataStore 还没读出来就先别让人编辑，否则会拿默认十二维度覆盖用户的自定义
+    if (schema == null) {
+        Column(Modifier.fillMaxSize()) {
+            PageHeader(title = "分析维度", onBack = onBack)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("正在读取…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
 
     // 进来时拷一份，改的时候完全在本地，点保存才落盘
-    var dims by remember { mutableStateOf(settings.schema.deepCopy().dimensions) }
+    var dims by remember { mutableStateOf(schema.deepCopy().dimensions) }
     var confirmReset by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Dimension?>(null) }
 

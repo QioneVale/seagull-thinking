@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +54,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val settings: StateFlow<AppSettings> =
         settingsRepo.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    /**
+     * 只暴露维度配置，null 表示 DataStore 还没读出来。
+     * 设置页用它判断「能不能开始编辑」，避免拿默认值覆盖用户的自定义。
+     */
+    val schema: StateFlow<AnalysisSchema?> =
+        settingsRepo.flow
+            .map { it.schema }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val records: StateFlow<List<AdRecord>> =
         db.adRecordDao().observeAll()

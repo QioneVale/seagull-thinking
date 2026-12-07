@@ -283,7 +283,22 @@ private fun DimensionEditor(
 
         Spacer(Modifier.height(12.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(4.dp))
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (canDelete) {
+                TextButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("删除这个维度", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
 
         Text(
             "维度名称",
@@ -367,21 +382,6 @@ private fun DimensionEditor(
             }
         )
 
-        if (canDelete) {
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("删除这个维度", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
     }
 }
 

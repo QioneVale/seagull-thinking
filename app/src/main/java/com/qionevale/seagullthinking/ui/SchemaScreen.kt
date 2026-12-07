@@ -279,109 +279,110 @@ private fun DimensionEditor(
             }
         }
 
-        if (!open) return@SeagullCard
+        if (open) {
 
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-        Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            Spacer(Modifier.height(4.dp))
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (canDelete) {
-                TextButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("删除这个维度", color = MaterialTheme.colorScheme.error)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (canDelete) {
+                    TextButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("删除这个维度", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
-        }
 
-        Text(
-            "维度名称",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(5.dp))
-        SeagullTextField(
-            value = dim.title,
-            onValueChange = { onChange(dim.copy(title = it)) },
-            placeholder = "例如：目标受众画像",
-            singleLine = true
-        )
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "说明（显示在名称下面那一行）",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(5.dp))
-        SeagullTextField(
-            value = dim.subtitle,
-            onValueChange = { onChange(dim.copy(subtitle = it)) },
-            placeholder = "可选，例如：这条广告想打动的是哪群人",
-            singleLine = true
-        )
-
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "要填的字段",
+                "维度名称",
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${dim.fields.size} 个",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(Modifier.height(5.dp))
+            SeagullTextField(
+                value = dim.title,
+                onValueChange = { onChange(dim.copy(title = it)) },
+                placeholder = "例如：目标受众画像",
+                singleLine = true
             )
-        }
-        Spacer(Modifier.height(8.dp))
 
-        dim.fields.forEachIndexed { fieldIndex, field ->
-            key(field.id) {
-                FieldEditor(
-                    index = fieldIndex,
-                    field = field,
-                    canDelete = dim.fields.size > 1,
-                    onChange = { updated ->
-                        onChange(
-                            dim.copy(
-                                fields = dim.fields.toMutableList()
-                                    .also { it[fieldIndex] = updated }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "说明（显示在名称下面那一行）",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(5.dp))
+            SeagullTextField(
+                value = dim.subtitle,
+                onValueChange = { onChange(dim.copy(subtitle = it)) },
+                placeholder = "可选，例如：这条广告想打动的是哪群人",
+                singleLine = true
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "要填的字段",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${dim.fields.size} 个",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+
+            dim.fields.forEachIndexed { fieldIndex, field ->
+                key(field.id) {
+                    FieldEditor(
+                        index = fieldIndex,
+                        field = field,
+                        canDelete = dim.fields.size > 1,
+                        onChange = { updated ->
+                            onChange(
+                                dim.copy(
+                                    fields = dim.fields.toMutableList()
+                                        .also { it[fieldIndex] = updated }
+                                )
+                            )
+                        },
+                        onDelete = {
+                            onChange(dim.copy(fields = dim.fields.filterNot { it.id == field.id }))
+                        }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+
+            GhostPill(
+                text = "添加一个字段",
+                icon = Icons.Rounded.ExpandMore,
+                onClick = {
+                    onChange(
+                        dim.copy(
+                            fields = dim.fields + DimField(
+                                id = AnalysisSchema.newFieldId(),
+                                name = "新字段",
+                                placeholder = ""
                             )
                         )
-                    },
-                    onDelete = {
-                        onChange(dim.copy(fields = dim.fields.filterNot { it.id == field.id }))
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-
-        GhostPill(
-            text = "添加一个字段",
-            icon = Icons.Rounded.ExpandMore,
-            onClick = {
-                onChange(
-                    dim.copy(
-                        fields = dim.fields + DimField(
-                            id = AnalysisSchema.newFieldId(),
-                            name = "新字段",
-                            placeholder = ""
-                        )
                     )
-                )
-            }
-        )
+                }
+            )
 
+        }
     }
 }
 
